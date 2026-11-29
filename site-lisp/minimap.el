@@ -48,7 +48,8 @@
 ;; - Highlight the current line with the theme's current-line-number
 ;;   color, across the full width.
 ;; - New option `minimap-max-buffer-size' to skip large buffers.
-;; - Default to a narrower window on the right.
+;; - Default to a fixed-width window on the right (`window-size-fixed'
+;;   set to `width' when `minimap-width-fraction' is nil).
 ;; - Enable lexical binding.
 
 ;;; KNOWN BUGS:
@@ -167,15 +168,18 @@ By default, this is only a different background color."
 	     :height 2.75 :background "gray90")))
   "Face used for types in the semantic overlay.")
 
-(defcustom minimap-width-fraction 0.1
-  "Fraction of width which should be used for minimap sidebar."
-  :type 'number
+(defcustom minimap-width-fraction nil
+  "Fraction of width which should be used for minimap sidebar.
+If nil, use a fixed width of `minimap-minimum-width' columns and
+lock the minimap window width against automatic resizing."
+  :type '(choice (const :tag "Fixed width" nil) number)
   :group 'minimap)
 
 (defcustom minimap-minimum-width 20
-  "Minimum width of minimap in characters (default size).
-Use nil to disable."
-  :type 'number
+  "Width of minimap in characters (default size).
+When `minimap-width-fraction' is non-nil, this acts as a minimum
+width (nil disables the minimum)."
+  :type '(choice (const :tag "Disable" nil) integer)
   :group 'minimap)
 
 (defcustom minimap-window-location 'right
@@ -403,11 +407,14 @@ from `minimap-major-modes' (excluding the minibuffer)."
     (kill-buffer minimap-buffer-name)))
 
 (defun minimap-create-window ()
-  (let ((width (round (* (window-width)
-			 minimap-width-fraction)))
+  (let ((width (if minimap-width-fraction
+		   (let ((w (round (* (window-width)
+				      minimap-width-fraction))))
+		     (if minimap-minimum-width
+			 (max w minimap-minimum-width)
+		       w))
+		 (or minimap-minimum-width 20)))
 	buffer-window)
-    (when (< width minimap-minimum-width)
-      (setq width minimap-minimum-width))
     (if (eq minimap-window-location 'left)
 	;; The existing window becomes the minimap
 	(progn
@@ -429,6 +436,9 @@ from `minimap-major-modes' (excluding the minibuffer)."
      (get-buffer-create minimap-buffer-name) t t)
     ;; Do not fold lines in the minimap.
     (setq truncate-lines t)
+    ;; Keep fixed width across frame and window resizes.
+    (unless minimap-width-fraction
+      (setq-local window-size-fixed 'width))
     ;; Make it dedicated.
     (when minimap-dedicated-window
       (set-window-dedicated-p nil t))
@@ -517,6 +527,8 @@ Re-use already existing minimap window if possible."
       (rename-buffer minimap-buffer-name)
       ;; Do not fold lines in the minimap.
       (setq truncate-lines t)
+      (unless minimap-width-fraction
+	(setq-local window-size-fixed 'width))
       (when minimap-dedicated-window
 	(set-window-dedicated-p nil t))
       (setq minimap-base-overlay (make-overlay (point-min) (point-max) nil t t))
